@@ -444,7 +444,9 @@ struct Server::Impl {
         http->Get("/api/report", [this](const Request&, Response& res) {
             std::lock_guard lock(mutex);
             if (report_seq != seq) {
-                report_cache = report_json(analyzer.report(), opt.title);
+                Report r = analyzer.report();
+                if (opt.redact) redact_report(r);
+                report_cache = report_json(r, opt.title);
                 report_seq = seq;
             }
             json_reply(res, report_cache);
@@ -523,7 +525,8 @@ struct Server::Impl {
             return json_reply(res,
                               "{\"needs_confirm\":true,\"name\":" + q(settings.name) + ",\"host\":" + q(settings.host()) +
                                   ",\"model\":" + q(settings.model) + ",\"lines_before\":" + std::to_string(before.size()) +
-                                  ",\"chars\":" + std::to_string(chars) + ",\"title\":" + q(subject.title) + "}",
+                                  ",\"chars\":" + std::to_string(chars) + ",\"title\":" + q(subject.title) +
+                                  ",\"masked\":" + q(redaction_text(subject.masked)) + "}",
                               428);
         }
 

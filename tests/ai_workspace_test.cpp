@@ -94,6 +94,24 @@ TEST("ai workspace: secret values are redacted in what is read") {
     CHECK_EQ(Workspace::redact("String password = request.getPassword();", false),
              std::string("String password = request.getPassword();"));
     CHECK_EQ(Workspace::redact("-----BEGIN RSA PRIVATE KEY-----", false), std::string("[redacted private key]"));
+    // every key on a line, not just the first one found
+    // in config the value runs to the end of the line (values can have spaces), so more is masked, never less
+    CHECK_EQ(Workspace::redact("DB_USER=app DB_PASSWORD=x1 API_TOKEN=y2", true), std::string("DB_USER=app DB_PASSWORD=[redacted]"));
+    CHECK_EQ(Workspace::redact("const a = { password: 'p1', token: 't1' };", false),
+             std::string("const a = { password: '[redacted]', token: '[redacted]' };"));
+    CHECK_EQ(Workspace::redact("headers: { Authorization: \"Bearer abc\" }", false), std::string("headers: { Authorization: \"[redacted]\" }"));
+    CHECK_EQ(Workspace::redact("const privateKey = 'k1';", false), std::string("const privateKey = '[redacted]';"));
+    // words that only contain a key are code, not secrets
+    CHECK_EQ(Workspace::redact("String author = \"Mizal\";", false), std::string("String author = \"Mizal\";"));
+    CHECK_EQ(Workspace::redact("tokenizer = 'bpe'", false), std::string("tokenizer = 'bpe'"));
+    CHECK_EQ(Workspace::redact("if (password == \"\") return;", false), std::string("if (password == \"\") return;"));
+    // keys, URLs with passwords, emails and cards anywhere
+    CHECK_EQ(Workspace::redact("url: postgres://u:pw@db/x # ali@example.com", false), std::string("url: postgres://u:[redacted]@db/x # [redacted]@example.com"));
+    culprit::Redaction n;
+    Workspace::redact("password=\"a\" card 4111111111111111", false, &n);
+    CHECK_EQ(n.secrets, 1u);
+    CHECK_EQ(n.cards, 1u);
+    CHECK(ws.masked().secrets >= 2u);  // from the reads above
     fs::remove_all(root);
 }
 

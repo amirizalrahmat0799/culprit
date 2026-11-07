@@ -98,26 +98,6 @@ std::vector<std::string> split_lines(const std::string& s) {
     return out;
 }
 
-// things that look like credentials wherever they appear
-void redact_tokens(std::string& s) {
-    static const std::array<std::string_view, 9> prefixes = {"sk-", "sk_live_", "ghp_", "gho_", "github_pat_", "xoxb-",
-                                                              "xoxp-", "AKIA", "AIza"};
-    for (std::string_view p : prefixes) {
-        size_t at = 0;
-        while ((at = s.find(p, at)) != std::string::npos) {
-            bool word_start = at == 0 || !(std::isalnum(static_cast<unsigned char>(s[at - 1])) || s[at - 1] == '_' || s[at - 1] == '-');
-            size_t end = at + p.size();
-            while (end < s.size() && (std::isalnum(static_cast<unsigned char>(s[end])) || s[end] == '_' || s[end] == '-')) ++end;
-            if (word_start && end - at >= p.size() + 12) {
-                s.replace(at, end - at, "[redacted]");
-                at += 10;
-            } else {
-                at = end;
-            }
-        }
-    }
-}
-
 #ifdef _WIN32
 std::wstring wide(const std::string& s) {
     if (s.empty()) return {};
@@ -256,37 +236,81 @@ bool Workspace::is_secret(std::string_view file_name) {
     return false;
 }
 
-std::string Workspace::redact(std::string_view line, bool config) {
+std::string Workspace::redact(std::string_view line, bool config, Redaction* counts) {
     std::string s(line);
     std::string l = lower(s);
-    static const std::array<std::string_view, 13> keys = {"password", "passwd", "pwd", "secret", "token", "apikey", "api_key",
-                                                          "api-key", "private_key", "private-key", "credential",
-                                                          "access_key", "auth"};
-    if (l.find("-----begin") != std::string::npos && l.find("private key") != std::string::npos) return "[redacted private key]";
-    for (std::string_view k : keys) {
-        size_t at = l.find(k);
-        if (at == std::string::npos) continue;
-        // a separator soon after the key: password=..., "token": "...", api-key: ...
-        size_t sep = l.find_first_of(":=", at + k.size());
-        if (sep == std::string::npos || sep > at + k.size() + 24) continue;
+    if (l.find("-----begin") != std::string::npos && l.find("private key") != std::string::npos) {
+        if (counts) counts->add(Redaction::Kind::Secret, line);
+        return "[redacted private key]";
+    }
+    static const std::array<std::string_view, 17> keys = {"password", "passwd", "pwd", "secret", "token", "apikey", "api_key",
+                                                          "api-key", "private_key", "private-key", "privatekey", "credential",
+                                                          "access_key", "accesskey", "passphrase", "authorization", "auth"};
+    auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; };
+    // every secret-looking key on the line: user=x password=y token=z
+    size_t from = 0;
+    while (from < l.size()) {
+        size_t at = std::string::npos, klen = 0;
+        for (std::string_view k : keys) {
+            // the key must end there: token, access_token, credentials; not tokenizer or author
+            size_t p = l.find(k, from);
+            while (p != std::string::npos) {
+                size_t e = p + k.size();
+                if (e < l.size() && l[e] == 's') ++e;
+                if (e >= l.size() || !word_char(l[e])) break;
+                p = l.find(k, p + 1);
+            }
+            if (p < at) {
+                at = p;
+                klen = k.size();
+            }
+        }
+        if (at == std::string::npos) break;
+        size_t next = at + klen;
+        // a separator soon after the key: password=..., "token": "...", api-key: ...; not == (a comparison)
+        // only a closing quote or bracket and spaces may come between: "token": ..., ["password"] = ...
+        size_t sep = at + klen;
+        if (sep < l.size() && l[sep] == 's') ++sep;
+        while (sep < l.size() && (l[sep] == '"' || l[sep] == '\'' || l[sep] == '`' || l[sep] == ']' || l[sep] == ' ' || l[sep] == '\t')) ++sep;
+        if (sep >= l.size() || (l[sep] != ':' && l[sep] != '=') ||
+            (sep + 1 < l.size() && (l[sep + 1] == '=' || l[sep + 1] == ':'))) {
+            from = next;
+            continue;
+        }
         size_t v = sep + 1;
+        if (v < s.size() && s[v] == '>') ++v;  // =>
         while (v < s.size() && (s[v] == ' ' || s[v] == '\t')) ++v;
-        if (v >= s.size()) continue;
-        if (s[v] == '"' || s[v] == '\'') {
+        if (v >= s.size()) break;
+        if (s[v] == '"' || s[v] == '\'' || s[v] == '`') {
             char q = s[v];
             size_t close = s.find(q, v + 1);
             if (close == std::string::npos) close = s.size();
-            if (close > v + 1) s.replace(v + 1, close - v - 1, "[redacted]");
+            if (close > v + 1 && s.compare(v + 1, 10, "[redacted]") != 0 && s.compare(v + 1, 2, "${") != 0) {
+                if (counts) counts->add(Redaction::Kind::Secret, s.substr(v + 1, close - v - 1));
+                s.replace(v + 1, close - v - 1, "[redacted]");
+                l = lower(s);
+                close = v + 11;
+            }
+            from = close + 1;
         } else if (config) {
-            // the rest of the value, up to a comment or the end
+            // the rest of the value, up to a comment, the end, or the next key=value on a .env-style line
             size_t end = s.find(" #", v);
             if (end == std::string::npos) end = s.size();
-            while (end > v && (s[end - 1] == ',' || s[end - 1] == ' ')) --end;
-            if (end > v && s.compare(v, 2, "${") != 0) s.replace(v, end - v, "[redacted]");  // ${ENV} references stay
+            while (end > v && (s[end - 1] == ',' || s[end - 1] == ' ' || s[end - 1] == '\r')) --end;
+            if (end > v && s.compare(v, 2, "${") != 0 && s.compare(v, 10, "[redacted]") != 0) {  // ${ENV} references stay
+                if (counts) counts->add(Redaction::Kind::Secret, s.substr(v, end - v));
+                s.replace(v, end - v, "[redacted]");
+                l = lower(s);
+                end = v + 10;
+            }
+            from = end;
+        } else {
+            from = next;
         }
-        break;
     }
-    redact_tokens(s);
+    RedactOptions o;
+    o.key_values = false;  // code: `password = read()` is code; quoted values were handled above
+    culprit::redact(s, counts, o);
     return s;
 }
 
@@ -461,7 +485,7 @@ std::string Workspace::read_file(const std::string& path, int start, int end) {
     if (std::find(files_read_.begin(), files_read_.end(), *rel) == files_read_.end()) files_read_.push_back(*rel);
     std::string out = *rel + " (lines " + std::to_string(start) + "-" + std::to_string(end) + " of " + std::to_string(total) + ")\n";
     for (int i = start; i <= end; ++i) {
-        out += std::to_string(i) + ": " + redact(ls[static_cast<size_t>(i - 1)], config) + "\n";
+        out += std::to_string(i) + ": " + redact(ls[static_cast<size_t>(i - 1)], config, &masked_) + "\n";
     }
     if (end < total) out += "[" + std::to_string(total - end) + " more lines; ask for start_line " + std::to_string(end + 1) + "]\n";
     return clip(out);
@@ -491,7 +515,7 @@ std::string Workspace::search(const std::string& text, const std::string& under)
         for (size_t i = 0; i < ls.size(); ++i) {
             if (lower(ls[i]).find(needle) == std::string::npos) continue;
             if (++hits > 40) break;
-            std::string line = redact(ls[i], config);
+            std::string line = redact(ls[i], config, &masked_);
             size_t first = line.find_first_not_of(" \t");
             line = first == std::string::npos ? "" : line.substr(first);
             if (line.size() > 200) line = line.substr(0, 200) + "...";
@@ -584,7 +608,7 @@ std::string Workspace::git_history(const std::string& path) {
     // redact, line by line (diffs of config files can contain secrets too)
     std::istringstream ss(out);
     std::string line, redacted;
-    while (std::getline(ss, line)) redacted += redact(line, rel.empty() || config_like(rel)) + "\n";
+    while (std::getline(ss, line)) redacted += redact(line, rel.empty() || config_like(rel), &masked_) + "\n";
     return clip(redacted);
 }
 

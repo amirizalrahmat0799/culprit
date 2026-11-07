@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(culprit VERSION 0.6.0 LANGUAGES CXX)
+project(culprit VERSION 0.7.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,6 +10,10 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 set(CULPRIT_VERSION "${PROJECT_VERSION}" CACHE STRING "Version string shown by --version")
+if(CULPRIT_VERSION VERSION_LESS PROJECT_VERSION)
+  # left in the cache by a build of an older version: show this one's
+  set(CULPRIT_VERSION "${PROJECT_VERSION}" CACHE STRING "Version string shown by --version" FORCE)
+endif()
 option(CULPRIT_BUILD_TESTS "Build the tests" ON)
 option(CULPRIT_AI "Build the AI investigator (culprit investigate, culprit ai)" ON)
 option(CULPRIT_WEB "Build the web viewer (culprit web)" ON)
@@ -69,6 +73,7 @@ add_library(culprit_core STATIC
   src/core/model.cpp
   src/core/parser.cpp
   src/core/reader.cpp
+  src/core/redact.cpp
   src/core/rules.cpp
   src/core/stack.cpp
   src/core/time.cpp
@@ -151,7 +156,8 @@ if(CULPRIT_BUILD_TESTS)
     tests/model_test.cpp
     tests/toml_test.cpp
     tests/rules_test.cpp
-    tests/analyzer_test.cpp)
+    tests/analyzer_test.cpp
+    tests/redact_test.cpp)
   target_link_libraries(culprit_tests PRIVATE culprit_core)
   if(CULPRIT_AI)
     target_sources(culprit_tests PRIVATE tests/ai_json_test.cpp tests/ai_workspace_test.cpp tests/ai_investigator_test.cpp)

@@ -34,6 +34,8 @@ Options:
       --no-open          print the address instead of opening the browser
       --rules <path>     more rules: a .toml file or a folder of them (can be repeated)
       --no-ai            don't offer AI investigation in this run
+      --no-redact        show secrets as they are in the Problems view; by default passwords, keys,
+                         email addresses and card numbers are masked there (the log itself is shown as is)
   -h, --help
 
 Examples:
@@ -52,7 +54,7 @@ void on_interrupt(int) {
 int run_web(int argc, char** argv) {
     std::vector<std::string> files, rule_paths;
     std::string filter;
-    bool follow = true, open = true, no_ai = false;
+    bool follow = true, open = true, no_ai = false, redact = true;
     int port = 4790;
     for (int i = 2; i < argc; ++i) {
         std::string a = argv[i];
@@ -88,6 +90,8 @@ int run_web(int argc, char** argv) {
             open = false;
         } else if (a == "--no-ai") {
             no_ai = true;
+        } else if (a == "--no-redact") {
+            redact = false;
         } else if (a == "-") {
             files.push_back("-");
         } else if (!a.empty() && a[0] == '-') {
@@ -121,6 +125,7 @@ int run_web(int argc, char** argv) {
     o.version = CULPRIT_VERSION;
     o.filter = filter;
     o.no_ai = no_ai;
+    o.redact = redact;
     o.port = port;
     o.on_read_error = [](const std::string& e) {
         std::fprintf(stderr, "culprit: %s\n", e.c_str());

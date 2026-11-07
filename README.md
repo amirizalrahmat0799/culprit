@@ -87,6 +87,10 @@ job summary or a pull request comment:
     culprit analyze --format markdown compose.log >> "$GITHUB_STEP_SUMMARY"
 ```
 
+Reports are safe to paste: passwords, tokens and API keys, passwords in URLs, email addresses and card numbers
+the log quotes are masked (`password=[redacted]`, `[redacted]@example.com`, `[card ending 1111]`), and the
+report says how many. `--no-redact` shows them as they are. See [Secrets stay masked](#secrets-stay-masked).
+
 ### Your own rules
 
 Add rules for the problems your team keeps meeting in `.culprit/rules/*.toml`, next to your code:
@@ -130,7 +134,8 @@ You choose the AI, and nothing is used until you do:
 - **None**
 
 The AI can only read, only inside the project, and never files that may hold secrets (`.env`, keys,
-credentials, anything git ignores). Values like passwords are redacted in what it does read. Before anything
+credentials, anything git ignores). Passwords, keys, email addresses and card numbers are masked in
+everything it sends, the log lines as well as the files, and the answer says how many. Before anything
 is sent to a provider that isn't on your computer, culprit asks. It can be switched off per run (`--no-ai`),
 per machine (`CULPRIT_AI=off`), or for a whole project (`ai = false` in `.culprit/config.toml`).
 See [Investigating with AI](docs/ai.md).
@@ -230,6 +235,26 @@ Logs hold secrets, and any website open in your browser can send requests to `lo
   rebinding).
 - Starting an investigation needs the key in a header that a page on another site can't send.
 - Log text goes on the page as text, never as HTML, so a log line can't run code in it.
+- The analysis masks secrets, email addresses and card numbers, like `culprit analyze`, so a screenshot of it is
+  safe to share; the log itself is shown as it is (`--no-redact` shows them in the analysis too).
+
+## Secrets stay masked
+
+Logs often quote more than they should. Whatever leaves culprit, a report you paste or what an AI is sent,
+has them masked first:
+
+| In the log | Masked |
+|---|---|
+| `password=hunter2`, `"client_secret": "..."`, `Authorization: Bearer eyJ...`, `Cookie: SESSION=...` | `password=[redacted]` ... |
+| `postgres://shop:hunter2@db:5432/shop` | `postgres://shop:[redacted]@db:5432/shop` |
+| API keys and tokens: `sk-...`, `ghp_...`, `AKIA...`, `xoxb-...`, `AIza...`, Stripe, JWTs, private key blocks | `[redacted]` |
+| `ali@example.com` | `[redacted]@example.com` (the domain stays, it helps) |
+| `4111 1111 1111 1111` (checked like a real card number) | `[card ending 1111]` |
+
+Rules still see the real text, so nothing is missed, and the viewers show the log as it is: it's your
+computer. Placeholders aren't masked (`password=${DB_PASSWORD}`, `<hidden>`, `[FILTERED]`), nor are things
+that only look like secrets (`max_tokens=4096`, `sessionid: 0x14ede63a`, `Token{78af589}`). It was tested
+against 32,000 lines of real logs from [loghub](https://github.com/logpai/loghub) to keep false alarms out.
 
 ## What it does
 
@@ -424,6 +449,7 @@ culprit analyze [options] [file...]
   -F, --filter <query>   analyse only matching entries, e.g. "source=api"
       --top <n>          how many groups of unrecognised errors to list
       --rules <path>     more rules
+      --no-redact        show secrets, email addresses and card numbers as they are
 
 culprit rules [--check] [id...]
 
@@ -442,6 +468,7 @@ culprit web [options] [file...]
       --no-open          print the address instead of opening the browser
       --rules <path>     more rules
       --no-ai            don't offer AI investigation
+      --no-redact        show secrets as they are in the analysis
 
 culprit ai setup | status | on | off
 ```
@@ -503,13 +530,14 @@ The sample logs in [`testdata/`](testdata) cover every supported format, plus tw
 migration that takes down an app behind nginx, and Redis running out of memory under a checkout flow), and [`testdata/kedai`](testdata/kedai) is the small project behind it.
 The web tests start the server and check that it answers nothing without its key or for another host,
 and what each API returns. The AI tests use a scripted model, and `tests/ai_e2e.sh` runs whole investigations over HTTP against a fake
-provider in both API formats, checking that secrets and files outside the project are never sent. The tests check what each one parses into (levels, loggers, threads,
+provider in both API formats, checking that secrets in the log and the files, and files outside the project, are never sent.
+The masking is tested against its own cases, fuzzed for crashes and for masking twice, and run against real logs for false alarms. The tests check what each one parses into (levels, loggers, threads,
 messages, fields, stack traces kept whole, the first frame in your code) and what the analysis finds. Every
 built-in rule is checked against its examples. CI builds and tests on Windows, Linux and macOS.
 
 ## Roadmap
 
-culprit was built in six steps:
+culprit was built in seven steps:
 
 1. **The viewer** (0.1): reading, following, filtering, and pointing at your code.
 2. **The analyser** (0.2): rules that recognise common problems and say what to do, groups of repeated
@@ -521,8 +549,10 @@ culprit was built in six steps:
 5. **More rules** (0.5): over 250, adding messaging and caches, calls between services, gRPC,
    more databases, cloud credentials, payments, .NET, PHP, Rails, deployment and build logs, and labels for the
    harmless lines that look like errors.
-6. **Frontend and JavaScript** (0.6, this release): React, Next.js, Vue and Nuxt, Angular, Vite and webpack,
+6. **Frontend and JavaScript** (0.6): React, Next.js, Vue and Nuxt, Angular, Vite and webpack,
    ES modules, Express, and the JavaScript tooling in CI.
+7. **Trust** (0.7, this release): secrets, email addresses and card numbers masked in reports and in
+   everything sent to an AI; pull requests checked by CI with read-only permissions.
 
 ## Reporting bugs
 

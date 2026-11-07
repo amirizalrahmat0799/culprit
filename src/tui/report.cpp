@@ -240,6 +240,9 @@ void text_report(std::FILE* out, const Report& r, const ReportOptions& o) {
     };
     groups(true, errors, "OTHER ERRORS");
     groups(false, warnings, "OTHER WARNINGS");
+    if (r.redacted && r.redaction.total()) {
+        std::fprintf(out, "%sMasked in this report: %s (--no-redact shows them).%s\n", c.dim, redaction_text(r.redaction).c_str(), c.reset);
+    }
 }
 
 // ---- Markdown -------------------------------------------------------------------------------------------
@@ -252,6 +255,17 @@ std::string md_cell(std::string_view s) {
         else out += ch;
     }
     return out;
+}
+
+// a fenced block that the text can't close early: a fence longer than any run of backticks in it
+std::string md_block(std::string_view s) {
+    size_t longest = 0, run = 0;
+    for (char ch : s) {
+        run = ch == '`' ? run + 1 : 0;
+        longest = std::max(longest, run);
+    }
+    std::string fence(std::max<size_t>(3, longest + 1), '`');
+    return fence + "\n" + std::string(s) + "\n" + fence + "\n\n";
 }
 
 std::string md_code(std::string_view s) {
@@ -276,7 +290,7 @@ void markdown_report(std::FILE* out, const Report& r, const ReportOptions& o) {
             std::fprintf(out, "**%s** — %s, seen %s, first at %s\n\n", md_cell(p.title()).c_str(),
                          std::string(severity_name(p.rule->severity)).c_str(), times(p.count).c_str(),
                          md_cell(where_text(p.first)).c_str());
-            if (!p.message.empty()) std::fprintf(out, "```\n%s\n```\n\n", p.message.c_str());
+            if (!p.message.empty()) std::fputs(md_block(p.message).c_str(), out);
             std::fprintf(out, "%s\n\n", p.explain().c_str());
             auto fixes = p.fix();
             if (!fixes.empty()) {
@@ -296,8 +310,8 @@ void markdown_report(std::FILE* out, const Report& r, const ReportOptions& o) {
         if (r.first_error) {
             const Occurrence& cause = root.kind == RootCause::Kind::Problem ? r.problems[root.index].first : r.groups[root.index].first;
             if (r.first_error->index != cause.index) {
-                std::fprintf(out, "The first error came before it, at %s:\n\n```\n%s\n```\n\n", md_cell(where_text(*r.first_error)).c_str(),
-                             r.first_error_text.c_str());
+                std::fprintf(out, "The first error came before it, at %s:\n\n%s", md_cell(where_text(*r.first_error)).c_str(),
+                             md_block(r.first_error_text).c_str());
             }
         }
     }
@@ -320,6 +334,7 @@ void markdown_report(std::FILE* out, const Report& r, const ReportOptions& o) {
         if (r.groups.size() > o.top) std::fprintf(out, "\n…and %zu more.\n", r.groups.size() - o.top);
         std::fputs("\n", out);
     }
+    if (r.redacted && r.redaction.total()) std::fprintf(out, "_Masked in this report: %s._\n", redaction_text(r.redaction).c_str());
 }
 
 // ---- JSON -------------------------------------------------------------------------------------------------
@@ -408,7 +423,14 @@ std::string report_json(const Report& r, const std::string& title) {
              ",\"first\":" + js_occurrence(g.first) + ",\"last\":" + js_occurrence(g.last) + ",\"sources\":" + js_strings(g.sources) +
              ",\"in_your_code\":" + js_frame(g.where) + "}";
     }
-    s += "]}";
+    s += "],\"redacted\":";
+    if (r.redacted) {
+        s += "{\"secrets\":" + std::to_string(r.redaction.secrets) + ",\"emails\":" + std::to_string(r.redaction.emails) +
+             ",\"cards\":" + std::to_string(r.redaction.cards) + "}";
+    } else {
+        s += "null";
+    }
+    s += "}";
     return s;
 }
 

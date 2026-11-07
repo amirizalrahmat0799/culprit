@@ -103,6 +103,8 @@ Options:
       --rules <path>     more rules: a .toml file or a folder of them (can be repeated)
       --investigate      also ask the AI (culprit ai setup) to investigate the likely root cause
       --yes              with --investigate: don't ask before sending to a provider that isn't local
+      --no-redact        show secrets as they are; by default passwords, keys, email addresses and card
+                         numbers the log quotes are masked, so the report is safe to paste
       --no-color         no colours (also when NO_COLOR is set or the output isn't a terminal)
 )";
 
@@ -128,7 +130,7 @@ int run_analyze(int argc, char** argv) {
     std::string filter, format = "text", fail_on = "never";
     size_t top = 10;
     bool color = std::getenv("NO_COLOR") == nullptr && stdout_is_terminal();
-    bool investigate = false, yes = false;
+    bool investigate = false, yes = false, redact = true;
     for (int i = 2; i < argc; ++i) {
         std::string a = argv[i];
         auto value = [&](const char* name) -> std::string {
@@ -160,6 +162,8 @@ int run_analyze(int argc, char** argv) {
             yes = true;
         } else if (a == "--no-color") {
             color = false;
+        } else if (a == "--no-redact") {
+            redact = false;
         } else if (a == "-") {
             files.push_back(a);
         } else if (!a.empty() && a[0] == '-') {
@@ -212,6 +216,7 @@ int run_analyze(int argc, char** argv) {
     // an unreadable input must not pass for a clean log (a typo in CI would otherwise say "No problems found")
     if (!read_ok && index == 0) return 2;
     culprit::Report report = analyzer.report();
+    if (redact) culprit::redact_report(report);
 
     options.color = color && options.format == culprit::ReportFormat::Text;
     options.title = in.title;

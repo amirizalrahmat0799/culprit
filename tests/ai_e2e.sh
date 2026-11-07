@@ -49,6 +49,24 @@ TOML
 "$exe" investigate --format json "$repo/testdata/incident-migration.log" > "$work/openai.json" 2> /dev/null
 check "$work/openai.json"
 
+echo "Secrets in the log stay on this computer:"
+: > "$work/requests.jsonl"
+# the same incident, with a password, an email address and a card number in the lines before the error
+awk 'NR == 6 { print "app-1    | 2026-10-28T09:41:04.150+08:00  INFO 1 --- [kedai] [           main] c.e.kedai.Db : connecting to postgres://kedai:Sup3rS3cret@db:5432/kedai for ops@kedai.my, test card 4111111111111111" } { print }' \
+  "$repo/testdata/incident-migration.log" > "$work/secrets.log"
+"$exe" investigate --format json "$work/secrets.log" > "$work/secrets.json" 2> /dev/null
+python3 - "$work/secrets.json" "$work/requests.jsonl" <<'PY'
+import json, sys
+f = json.load(open(sys.argv[1]))
+sent = open(sys.argv[2]).read()
+for secret in ["Sup3rS3cret", "ops@kedai.my", "4111111111111111"]:
+    assert secret not in sent, secret + " was sent"
+assert "[card ending 1111]" in sent and "[redacted]@kedai.my" in sent, "the masked lines weren't sent"
+m = f["masked"]
+assert m["secrets"] >= 1 and m["emails"] == 1 and m["cards"] == 1, m
+print("  ok: masked", m)
+PY
+
 echo "Anthropic (Claude):"
 : > "$work/requests.jsonl"
 cat > "$XDG_CONFIG_HOME/culprit/ai.toml" <<TOML

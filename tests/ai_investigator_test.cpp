@@ -295,3 +295,45 @@ TEST("ai provider: Anthropic messages, tool results grouped, prompt caching") {
     CHECK_EQ((*body)["system"][0]["cache_control"]["type"].str(), std::string("ephemeral"));
     CHECK((*body)["tools"][0].has("input_schema"));
 }
+
+TEST("ai investigator: secrets in the log never reach the model") {
+    fs::path root = project();
+    write(root / "src/Db.java", "class Db {\n    // owner: ali@example.com\n    String url = \"postgres://shop:hunter2@db/shop\";\n}\n");
+    Workspace ws(root.string());
+    ScriptedModel m;
+    m.script.push_back(call("search_log", Json::object({{"text", "password"}})));
+    m.script.push_back(call("read_file", Json::object({{"path", "src/Db.java"}})));
+    m.script.push_back(call("finish", Json::object({{"summary", "bad password"},
+                                                    {"explanation", "x"},
+                                                    {"evidence", Json::array({Json::object({{"file", "src/Db.java"},
+                                                                                            {"line", 3},
+                                                                                            {"quote", "String url = \"postgres://shop:[redacted]@db/shop\";"}})})},
+                                                    {"confidence", "high"}})));
+    Subject s = subject();
+    // a subject built by hand (not by make_subject) is masked too
+    s.entry = "FATAL: password authentication failed password=hunter2 token sk-ant-api03-0123456789abcdefABCDEF";
+    s.context = "10:00 INFO charge 4111111111111111 for ali@example.com\n";
+    s.search_log = [](const std::string&) { return "line 9  ERROR  login password=hunter2 Authorization: Bearer abcdefghijklmnop1234"; };
+    Investigator inv(m, ws, settings());
+    Finding f = inv.run(s, [](const Step&) {}, nullptr);
+    CHECK(f.ok);
+    std::string everything;
+    for (const auto& conversation : m.seen) {
+        for (const auto& msg : conversation) everything += msg.text + "\n";
+    }
+    for (const char* secret : {"hunter2", "sk-ant-api03", "4111111111111111", "ali@example.com", "abcdefghijklmnop1234"}) {
+        CHECK(everything.find(secret) == std::string::npos);
+    }
+    CHECK(everything.find("[card ending 1111]") != std::string::npos);
+    CHECK(everything.find("[redacted]@example.com") != std::string::npos);
+    // hunter2 (in the entry, the search and the file), the sk-ant key and the bearer token: each counted once
+    CHECK_EQ(f.masked.secrets, 3u);
+    CHECK_EQ(f.masked.cards, 1u);
+    CHECK_EQ(f.masked.emails, 1u);  // in the log and in the file
+    // the quote, masked as the model saw it, still checks out against the file
+    CHECK(!f.evidence.empty() && f.evidence[0].verified);
+    // the preview shows the same masked text
+    std::string preview = inv.first_message(s);
+    CHECK(preview.find("hunter2") == std::string::npos);
+    fs::remove_all(root);
+}

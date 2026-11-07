@@ -25,6 +25,9 @@ Server, MongoDB, Elasticsearch, React, Next.js, Vue, Nuxt, Angular, Vite, webpac
 Laravel, Rails, Node, Python, Go, Docker, Kubernetes, systemd, nginx, Envoy, HAProxy, and build and CI logs), explain them, and point at the error that started the
 cascade.
 
+Reports and everything sent to an AI have passwords, keys, email addresses and card numbers masked, so they're
+safe to paste and share.
+
 This package is a small launcher. npm also installs the prebuilt binary for your machine from one of these:
 `culprit-cli-linux-x64`, `culprit-cli-linux-arm64`, `culprit-cli-darwin-universal`, `culprit-cli-windows-x64`.
 culprit itself is written in C++ and doesn't need Node to run; Node only starts it.

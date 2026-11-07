@@ -60,6 +60,7 @@ std::string stats(const ai::Finding& f) {
         s += " · " + thousands(static_cast<size_t>(f.input_tokens)) + " tokens in, " + thousands(static_cast<size_t>(f.output_tokens)) + " out";
     }
     s += " · " + f.provider + " " + f.model;
+    if (f.masked.total()) s += " · masked before sending: " + redaction_text(f.masked);
     return s;
 }
 
@@ -160,7 +161,10 @@ ai::Json finding_json(const ai::Finding& f, const ai::Subject& s) {
                            {"output_tokens", static_cast<int64_t>(f.output_tokens)},
                            {"provider", f.provider},
                            {"model", f.model},
-                           {"local", f.local}});
+                           {"local", f.local},
+                           {"masked", Json::object({{"secrets", static_cast<int64_t>(f.masked.secrets)},
+                                                    {"emails", static_cast<int64_t>(f.masked.emails)},
+                                                    {"cards", static_cast<int64_t>(f.masked.cards)}})}});
     return j;
 }
 

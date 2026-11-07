@@ -17,6 +17,8 @@
 #include <string_view>
 #include <vector>
 
+#include "core/redact.hpp"
+
 namespace culprit::ai {
 
 class Workspace {
@@ -47,7 +49,10 @@ public:
     static bool is_secret(std::string_view file_name);
     /// The line with secret-looking values replaced. `config` files (.properties, .yml, .env ...) have any
     /// value after a secret-looking key replaced; in code only quoted values are.
-    static std::string redact(std::string_view line, bool config);
+    /// Also masks things that look like keys, email addresses and card numbers anywhere (core/redact.hpp).
+    static std::string redact(std::string_view line, bool config, Redaction* counts = nullptr);
+    /// What was masked in the tools' answers so far.
+    const Redaction& masked() const { return masked_; }
 
 private:
     struct Walk {
@@ -63,6 +68,7 @@ private:
     std::optional<Walk> walk_;
     std::optional<std::set<std::string>> ignored_;  // from git: files and folders (ending in /)
     std::vector<std::string> files_read_;
+    Redaction masked_;
     bool git_ = false;
 };
 

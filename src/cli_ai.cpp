@@ -252,7 +252,7 @@ int setup() {
     if (!s.local()) {
         std::fprintf(stderr,
                      "\nInvestigations send the error, nearby log lines and the project files the AI chooses to read\n"
-                     "to %s. Files that may hold secrets are never read, and values like passwords are redacted.\n",
+                     "to %s. Files that may hold secrets are never read; passwords, keys, emails and card numbers are masked.\n",
                      s.host().c_str());
         s.confirm = ask_yes_no("Ask before each investigation sends anything?", true);
     }
@@ -360,9 +360,11 @@ int investigate_entry(const std::vector<Entry>& entries, uint32_t index, const R
                      "This investigation sends to %s (%s):\n"
                      "  - the error, its stack trace and the %zu log lines before it, and a summary of the log (%s characters)\n"
                      "  - the names of the project's files, and the files the AI chooses to read\n"
-                     "Files that may hold secrets are never read; values like passwords are redacted.\n"
+                     "Files that may hold secrets are never read; passwords, keys, email addresses and card numbers are masked.\n"
+                     "%s"
                      "See exactly what's sent first with --show-prompt.\n",
-                     s.host().c_str(), s.name.c_str(), before.size(), thousands(first.size()).c_str());
+                     s.host().c_str(), s.name.c_str(), before.size(), thousands(first.size()).c_str(),
+                     subject.masked.total() ? ("Masked in this log entry and the lines before it: " + redaction_text(subject.masked) + ".\n").c_str() : "");
         bool can_ask = false;
         bool yes = false;
         {

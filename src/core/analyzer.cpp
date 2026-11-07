@@ -352,4 +352,23 @@ Report Analyzer::report() const {
     return r;
 }
 
+void redact_report(Report& r) {
+    Redaction& n = r.redaction;
+    for (auto& p : r.problems) {
+        for (auto& [name, value] : p.captures) redact(value, &n);
+        for (auto& v : p.variants) redact(v, &n);
+        redact(p.message, &n);
+    }
+    for (auto& g : r.groups) {
+        redact(g.title, &n);
+        redact(g.exception, &n);
+    }
+    if (r.root) {
+        redact(r.root->why, &n);
+        for (auto& [title, count] : r.root->follower_top) redact(title, &n);
+    }
+    redact(r.first_error_text, &n);
+    r.redacted = true;
+}
+
 }  // namespace culprit

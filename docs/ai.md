@@ -105,7 +105,13 @@ And never:
 - **files git ignores** (local settings usually are), and the `.git` folder
 - **secret values in the files it does read**: anything after `password`, `secret`, `token`, `api_key`,
   `credential` ... in config files becomes `[redacted]`, quoted values next to those words in code too, and
-  things that look like keys anywhere (`sk-...`, `ghp_...`, `AKIA...`, private key blocks)
+  things that look like keys anywhere (`sk-...`, `ghp_...`, `AKIA...`, JWTs, private key blocks)
+- **secrets in the log**: the error, the lines before it, the summary and what the AI finds with search_log
+  are masked the same way, plus passwords in URLs (`postgres://shop:[redacted]@db`), email addresses
+  (`[redacted]@example.com`) and card numbers (`[card ending 1111]`)
+
+The answer says what was masked ("masked before sending: 2 secrets and 1 email address"), and so does the
+question before sending. In JSON, `masked` has the counts.
 
 Before an investigation sends anything to a provider that isn't on this computer, culprit says where it's
 going and asks. `--show-prompt` prints exactly what the first request contains, without sending it.

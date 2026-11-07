@@ -15,7 +15,7 @@
 //   /api/match?filter=Q&from=K   indices of entries from K on that pass the filter (or "all")
 //   /api/rows?ids=1,2,3     one-line summaries for the list
 //   /api/entry?i=N          one entry in full: fields, stack frames, the problem a rule recognised
-//   /api/report             the analysis, as `culprit analyze --format json` prints it
+//   /api/report             the analysis, as `culprit analyze --format json` prints it (masked, unless --no-redact)
 //   /api/investigation      the AI investigation: its steps so far and its finding
 //   POST /api/investigate   {"index": N (optional), "confirm": true when the user agreed to send}
 //   POST /api/investigation/cancel
@@ -40,6 +40,7 @@ struct Options {
     std::vector<std::string> rule_errors;  // problems loading rule files, shown on the page
     std::string filter;   // the filter the page starts with
     bool no_ai = false;
+    bool redact = true;   // mask secrets, email addresses and card numbers in /api/report (the AI always masks)
     std::string project_start;  // where the project is looked for (the current folder)
     int port = 4790;      // tried first; another free port is used when it's taken. 0: any free port
     /// Called (from a background thread) when an input can't be read, as well as showing it on the page.

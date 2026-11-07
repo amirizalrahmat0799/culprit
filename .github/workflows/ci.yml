@@ -5,6 +5,15 @@ on:
     branches: [main]
   pull_request:
 
+# pull requests from forks run with a read-only token
+permissions:
+  contents: read
+
+# a new push to a pull request cancels the run for the previous one
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     name: Build and test (${{ matrix.os }})
@@ -35,6 +44,18 @@ jobs:
           if "$exe" analyze --fail-on error testdata/incident-migration.log > /dev/null; then
             echo "--fail-on error should have failed"; exit 1
           fi
+      - name: Reports mask secrets
+        shell: bash
+        run: |
+          exe=$(find build -name 'culprit' -o -name 'culprit.exe' | grep -v '\.dir' | grep -v '_tests' | head -1)
+          printf '2024-05-01 10:00:00 ERROR login failed password=hunter2 for ali@example.com card 4111111111111111\n' > secrets.log
+          for fmt in text markdown json; do
+            if "$exe" analyze --no-color --format "$fmt" secrets.log | grep -E 'hunter2|ali@|4111111111111111'; then
+              echo "the $fmt report shows a secret"; exit 1
+            fi
+          done
+          "$exe" analyze --format json secrets.log | grep -q '"redacted":{"secrets":1,"emails":1,"cards":1}'
+          "$exe" analyze --no-color --no-redact secrets.log | grep -q hunter2
       - name: Web viewer
         shell: bash
         run: |

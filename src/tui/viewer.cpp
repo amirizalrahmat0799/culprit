@@ -1052,8 +1052,11 @@ private:
                                     "): the error, its stack trace, the log lines before it, a summary of the log, the names of the "
                                     "project's files, and the files the AI chooses to read.") |
                           color(Color::Yellow));
-            out.push_back(paragraph("Files that may hold secrets are never read, and values like passwords are redacted. To send without "
-                                    "asking, set confirm = false in " + ai::settings_path() + ".") | dim);
+            out.push_back(paragraph("Files that may hold secrets are never read, and passwords, keys, email addresses and card numbers "
+                                    "are masked. To send without asking, set confirm = false in " + ai::settings_path() + ".") | dim);
+            if (inv_->subject.masked.total()) {
+                out.push_back(paragraph("Masked in what's sent: " + redaction_text(inv_->subject.masked) + ".") | color(Color::Green));
+            }
             out.push_back(text(""));
             out.push_back(hbox({text(" y ") | bold | color(Color::Black) | bgcolor(Color::Green), text(" send   "),
                                 text(" n ") | bold | color(Color::Black) | bgcolor(Color::Red), text(" cancel")}));
@@ -1119,6 +1122,7 @@ private:
                                    (f.files_read.size() == 1 ? " file read · " : " files read · ") +
                                    thousands(static_cast<size_t>(f.input_tokens)) + " tokens in, " +
                                    thousands(static_cast<size_t>(f.output_tokens)) + " out") | dim);
+                if (f.masked.total()) out.push_back(text("Masked before sending: " + redaction_text(f.masked)) | color(Color::Green));
                 out.push_back(text("AI can be wrong. Evidence marked ✓ was checked against your files.") | dim);
             }
         }

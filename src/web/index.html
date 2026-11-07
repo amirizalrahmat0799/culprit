@@ -84,6 +84,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .badge.warning, .badge.medium { background: var(--warn-bg); color: var(--warn); }
 .badge.info { background: var(--bg3); color: var(--dim); }
 .badge.high, .badge.ok { background: var(--ok-bg); color: var(--ok); }
+.badge.masked { background: var(--ok-bg); color: var(--ok); margin-left: 8px; }
 .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); padding: 20px; text-align: center; }
 
 aside { flex: 0 0 42%; max-width: 640px; min-width: 340px; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
@@ -195,7 +196,8 @@ dialog ul { padding-left: 18px; }
     <li>the error, its stack trace and the <span id="cLines"></span> log lines before it, and a summary of the log (<span id="cChars"></span> characters)</li>
     <li>the names of the project's files, and the files the AI chooses to read</li>
   </ul>
-  <p class="muted small">Files that may hold secrets are never read, and values like passwords are redacted.</p>
+  <p class="muted small">Files that may hold secrets are never read, and passwords, keys, email addresses and card numbers are masked.</p>
+  <p class="small" id="cMasked" hidden></p>
   <div class="actions" style="display:flex;gap:8px;justify-content:flex-end">
     <button id="cNo">Cancel</button>
     <button id="cYes" class="primary">Send</button>
@@ -590,11 +592,21 @@ dialog ul { padding-left: 18px; }
   }
   function when(o) { return [o.time, o.line ? "line " + fmt(o.line) : "", o.source].filter(Boolean).join(" · "); }
   function jump(o) { return h("button", { class: "link", onclick: () => select(o.index, { center: true, tab: false }) }, when(o)); }
+  // {secrets: 2, emails: 1, cards: 0} -> "2 secrets and 1 email address"
+  function maskedText(m) {
+    if (!m) return "";
+    const parts = [m.secrets && plural(m.secrets, "secret", "secrets"), m.emails && plural(m.emails, "email address", "email addresses"),
+      m.cards && plural(m.cards, "card number", "card numbers")].filter(Boolean);
+    return parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts.join("");
+  }
   function renderReport() {
     const r = S.report, pane = $("pane-analysis");
     const scroll = pane.scrollTop;
+    const masked = maskedText(r.redacted);
     const parts = [h("p", { class: "muted small", style: "margin-top:0" },
-      plural(r.entries, "entry", "entries") + " · " + plural(r.errors, "error", "errors") + " · " + plural(r.warnings, "warning", "warnings"))];
+      plural(r.entries, "entry", "entries") + " · " + plural(r.errors, "error", "errors") + " · " + plural(r.warnings, "warning", "warnings"),
+      masked && h("span", { class: "badge masked", title: "Masked here so the analysis is safe to share. The log itself is shown as it is. Start with --no-redact to see them." },
+        masked + " masked"))];
     if (r.root_cause) {
       const rc = r.root_cause;
       const isProblem = rc.kind === "problem";
@@ -672,6 +684,8 @@ dialog ul { padding-left: 18px; }
     $("cName").textContent = info.name + (info.model ? " · " + info.model : "");
     $("cLines").textContent = String(info.lines_before);
     $("cChars").textContent = fmt(info.chars);
+    $("cMasked").hidden = !info.masked;
+    $("cMasked").textContent = info.masked ? "Masked in what's sent: " + info.masked + "." : "";
     const d = $("consent");
     $("cYes").onclick = () => { d.close(); investigate(index, true); };
     $("cNo").onclick = () => d.close();
@@ -723,7 +737,8 @@ dialog ul { padding-left: 18px; }
     if (!f.ok) return h("p", { style: "color:var(--err)" }, "The investigation stopped: " + (f.error || "no answer"));
     return h("div", null,
       h("div", { class: "sec" }, "Finding"),
-      h("div", { class: "meta" }, h("span", { class: "badge " + f.confidence }, f.confidence + " confidence"), f.confidence_note && h("span", null, f.confidence_note)),
+      h("div", { class: "meta" }, h("span", { class: "badge " + f.confidence }, f.confidence + " confidence"), f.confidence_note && h("span", null, f.confidence_note),
+        maskedText(f.masked) && h("span", { class: "badge masked", title: "Masked before anything was sent to the AI" }, maskedText(f.masked) + " masked")),
       h("h3", null, f.summary),
       f.explanation && f.explanation !== f.summary && h("pre", { style: "font-family:var(--sans);font-size:13px" }, f.explanation),
       f.evidence.length > 0 && [h("div", { class: "sec" }, "Evidence"), f.evidence.map((e) => h("div", { class: "ev" },

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "core/entry.hpp"
+#include "core/redact.hpp"
 #include "core/rules.hpp"
 #include "core/stack.hpp"
 
@@ -81,7 +82,13 @@ struct Report {
     std::optional<RootCause> root;
     std::optional<Occurrence> first_error;
     std::string first_error_text;
+    bool redacted = false;  // secrets in messages, titles and captured values were masked (redact_report)
+    Redaction redaction;    // what was masked
 };
+
+/// Masks secrets, email addresses and card numbers in what the report quotes from the log (messages,
+/// titles, captured values), for reports that are shared. Doing it twice changes nothing.
+void redact_report(Report& report);
 
 class Analyzer {
 public:

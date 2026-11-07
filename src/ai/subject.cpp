@@ -107,6 +107,8 @@ Subject make_subject(const Entry& e, const std::vector<const Entry*>& before, co
         }
         s.analysis = a;
     }
+    // nothing secret leaves the machine: mask what came from the log
+    for (std::string* field : {&s.title, &s.where, &s.entry, &s.known, &s.context, &s.analysis}) redact(*field, &s.masked);
     return s;
 }
 
@@ -132,6 +134,7 @@ uint32_t richest_occurrence(uint32_t index, size_t count, const std::function<co
 }
 
 std::string search_entries(const std::vector<Entry>& entries, const std::string& text, size_t max) {
+    // searching for a secret finds the lines that hold it, but they come back masked (Investigator::run)
     if (text.size() < 2) return "error: search for at least 2 characters";
     std::string needle = lower(text);
     std::string out;

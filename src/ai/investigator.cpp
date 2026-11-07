@@ -144,7 +144,7 @@ std::vector<ToolSpec> Investigator::tools() {
     return t;
 }
 
-std::string Investigator::first_message(const Subject& s) {
+std::string Investigator::first_message(const Subject& s, Redaction* masked) {
     std::string m = "Investigate this error.\n\n";
     m += "Error: " + s.title + "\n";
     if (!s.where.empty()) m += "Where in the log: " + s.where + "\n";
@@ -170,6 +170,8 @@ std::string Investigator::first_message(const Subject& s) {
     }
     if (!s.analysis.empty()) m += "\nculprit's analysis of the whole log:\n" + s.analysis + "\n";
     m += "\n" + ws_.overview() + "\n";
+    // the subject is usually masked already (make_subject); this catches subjects built by hand
+    redact(m, masked);
     return m;
 }
 
@@ -205,7 +207,7 @@ std::string Investigator::run_tool(const ToolCall& call, const Subject& subject,
         std::string text = arg_string(a, "text");
         say("searching the log for \"" + text + "\"");
         if (!subject.search_log) return "error: the log isn't available";
-        return subject.search_log(text);
+        return subject.search_log(text);  // masked by the caller (run)
     }
     on_step({Step::Kind::Warning, "the model asked for an unknown tool: " + call.name});
     return "error: there is no tool called " + call.name + ". Use read_file, search, find_files, list_dir, git_history, "
@@ -291,8 +293,10 @@ Finding Investigator::run(const Subject& subject, const std::function<void(const
     const std::string system = system_prompt(settings_.max_steps);
     const auto tool_list = tools();
 
+    const Redaction ws_before = ws_.masked();
+    Redaction masked = subject.masked;
     std::vector<Message> messages;
-    messages.push_back({Message::Role::User, first_message(subject), {}, {}, {}});
+    messages.push_back({Message::Role::User, first_message(subject, &masked), {}, {}, {}});
     size_t sent = system.size() + messages.back().text.size();
     bool nudged = false;
 
@@ -361,6 +365,8 @@ Finding Investigator::run(const Subject& subject, const std::function<void(const
                 break;
             }
             std::string result = run_tool(call, subject, on_step);
+            // the project's files are masked by the workspace as they're read; the log here
+            if (call.name == "search_log") redact(result, &masked);
             sent += result.size();
             messages.push_back({Message::Role::Tool, result, {}, call.id, call.name});
         }
@@ -371,6 +377,14 @@ Finding Investigator::run(const Subject& subject, const std::function<void(const
         }
     }
     f.files_read = ws_.files_read();
+    // what the workspace masked in this run's tool answers (a workspace is normally made for one run)
+    if (ws_before.total() == 0) {
+        masked += ws_.masked();
+    } else {
+        const Redaction& ws_after = ws_.masked();
+        masked += Redaction{ws_after.secrets - ws_before.secrets, ws_after.emails - ws_before.emails, ws_after.cards - ws_before.cards, {}};
+    }
+    f.masked = masked;
     if (f.ok && f.structured) {
         on_step({Step::Kind::Thinking, "checking the evidence"});
         verify(f);

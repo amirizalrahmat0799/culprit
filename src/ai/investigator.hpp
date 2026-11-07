@@ -11,6 +11,7 @@
 #include "ai/config.hpp"
 #include "ai/provider.hpp"
 #include "ai/workspace.hpp"
+#include "core/redact.hpp"
 
 namespace culprit::ai {
 
@@ -25,6 +26,8 @@ struct Subject {
     std::vector<std::string> frames;  // stack frames in the project: "OrderService.java:87"
     /// Searches the whole log for text, for the search_log tool. May be empty.
     std::function<std::string(const std::string& text)> search_log;
+    /// What make_subject masked in the fields above (secrets, email addresses, card numbers).
+    Redaction masked;
 };
 
 struct Evidence {
@@ -50,6 +53,7 @@ struct Finding {
     std::vector<std::string> files_read;
     std::string provider, model;
     bool local = true;
+    Redaction masked;  // secrets, email addresses and card numbers masked in everything sent to the model
 };
 
 struct Step {
@@ -66,8 +70,8 @@ public:
     /// and aborts a request in flight.
     Finding run(const Subject& subject, const std::function<void(const Step&)>& on_step, const std::atomic<bool>* cancel);
 
-    /// The first message, as it will be sent (for showing what leaves the machine).
-    std::string first_message(const Subject& subject);
+    /// The first message, as it will be sent (for showing what leaves the machine): masked.
+    std::string first_message(const Subject& subject, Redaction* masked = nullptr);
     static std::string system_prompt(int max_steps);
     static std::vector<ToolSpec> tools();
 
